@@ -884,21 +884,47 @@ footer a.back{font-size:0.85rem;}
   }
 
   var lastChime = 0;
-  function shake(strength, ox, oy) {
+  /* kx, ky: optional unit direction (screen space) the water sloshes toward,
+     from a real phone jolt. Resting flakes get lifted off the ground; flakes
+     already in the water only get a randomized kick added to what they have,
+     so repeated jolts stir the snow instead of piling it against the glass. */
+  function shake(strength, ox, oy, kx, ky) {
     strength = clamp(strength || 1, 0.5, 1.6);
+    var hasDir = typeof kx === 'number';
     if (typeof ox !== 'number') { ox = rnd(-0.4, 0.4); oy = 0.35; }
-    swirl = Math.min(1.6, swirl + strength);
+    swirl = Math.min(1.4, swirl + strength * (airborne > N * 0.5 ? 0.45 : 1));
     for (var q = 0; q < 4; q++) { fp[q] = rnd(0, TAU); }
-    swDir = Math.abs(ox) < 0.08 ? (Math.random() < 0.5 ? -1 : 1) : (ox < 0 ? 1 : -1);
+    if (!hasDir || Math.random() < 0.3) {
+      swDir = Math.abs(ox) < 0.08 ? (Math.random() < 0.5 ? -1 : 1) : (ox < 0 ? 1 : -1);
+    }
     for (var i = 0; i < N; i++) {
       var dx = fx[i] - ox, dy = fy[i] - oy;
       var dd = Math.sqrt(dx * dx + dy * dy) + 0.05;
       var push = 0.3 * strength / (0.4 + dd);
-      fvx[i] = rnd(-0.7, 0.7) * strength + dx / dd * push;
-      fvy[i] = -rnd(0.3, 1.8) * strength + dy / dd * push * 0.5;
+      var bx, by;
+      if (hasDir) {
+        var m = rnd(0.1, 0.5) * strength;
+        bx = kx * m + rnd(-0.5, 0.5) * strength;
+        by = ky * m + rnd(-0.5, 0.5) * strength;
+      } else {
+        bx = rnd(-0.7, 0.7) * strength + dx / dd * push;
+        by = rnd(-0.5, 0.5) * strength + dy / dd * push * 0.5;
+      }
+      /* toss each flake toward a random spot in the water so the snow fills the globe */
+      var tx = rnd(-0.75, 0.75), ty = rnd(-0.85, 0.25);
+      var lift = rnd(1.0, 1.7) * strength;
+      if (fstate[i]) {
+        fy[i] -= 0.01;
+        fstate[i] = 0;
+        fvx[i] = bx + (tx - fx[i]) * 0.6 * strength;
+        fvy[i] = by + (ty - fy[i]) * lift;
+      } else {
+        fvx[i] = fvx[i] * 0.4 + bx + (tx - fx[i]) * 0.4 * strength;
+        fvy[i] = fvy[i] * 0.4 + by + (ty - fy[i]) * lift * 0.7;
+      }
+      var sp = Math.sqrt(fvx[i] * fvx[i] + fvy[i] * fvy[i]);
+      if (sp > 1.8) { fvx[i] *= 1.8 / sp; fvy[i] *= 1.8 / sp; }
       fjx[i] = rnd(-0.5, 0.5) * strength; fjy[i] = rnd(-0.4, 0.4) * strength;
-      if (fstate[i]) { fy[i] -= 0.01; }
-      fstate[i] = 0;
     }
     for (var b = 0; b < CONFIG.bins; b++) { heights[b] *= 0.25; }
     airborne = N;
@@ -1034,7 +1060,18 @@ footer a.back{font-size:0.85rem;}
     var now = Date.now();
     if (mag > CONFIG.shakeThreshold && now - lastShake > CONFIG.shakeCooldown) {
       lastShake = now;
-      shake(mag / 20);
+      var kx, ky;
+      if (a && typeof a.x === 'number' && typeof a.y === 'number' && (a.x * a.x + a.y * a.y) > 1) {
+        /* water lags the glass: it moves opposite the jolt (device y is up, screen y is down) */
+        var px = -a.x, py = a.y;
+        var ang = 0;
+        if (screen.orientation && typeof screen.orientation.angle === 'number') { ang = screen.orientation.angle; }
+        else if (typeof window.orientation === 'number') { ang = window.orientation; }
+        var t = ang * D2R, rx = px * Math.cos(t) - py * Math.sin(t), ry = px * Math.sin(t) + py * Math.cos(t);
+        var rl = Math.sqrt(rx * rx + ry * ry);
+        kx = rx / rl; ky = ry / rl;
+      }
+      shake(mag / 20, undefined, undefined, kx, ky);
     }
   }
   function onOrient(e) {
