@@ -799,6 +799,22 @@ footer a.back{font-size:0.85rem;}
 
   /* ---------- physics ---------- */
   var time = 0, swirl = 0, swDir = 1;
+  var fp = [0, 0, 0, 0];
+
+  /* Stream function for the water after a shake: a few drifting eddies plus a
+     gentle overall turn, all faded to zero at the glass so flakes tumble
+     through the middle instead of riding the rim. */
+  function psi(x, y) {
+    var r2 = x * x + y * y, w = 1 - r2;
+    if (w <= 0) { return 0; }
+    w = w * w;
+    return w * (
+      0.2 * Math.sin(2.4 * x + time * 0.9 + fp[0]) * Math.cos(2.1 * y - time * 0.7 + fp[1]) +
+      0.12 * Math.sin(3.6 * y + 1.4 * x + time * 1.3 + fp[2]) +
+      0.09 * Math.cos(3.1 * x - 2.2 * y - time * 1.1 + fp[3]) +
+      0.1 * swDir * r2
+    );
+  }
   var gAng = 0, gTarget = 0;
 
   function step(dt) {
@@ -809,7 +825,7 @@ footer a.back{font-size:0.85rem;}
     gAng += (gTarget - gAng) * CONFIG.filterAlpha;
     var gx = Math.sin(gAng), gy = Math.cos(gAng);
     var GR = CONFIG.glassR, GR2 = GR * GR;
-    var sw = swirl * swirlScale, k = 1.6, calmW = 1 - Math.min(1, sw);
+    var sw = swirl * swirlScale, calmW = 1 - Math.min(1, sw), E = 0.01;
     var sRange = CONFIG.sizeMax - CONFIG.sizeMin, tRange = CONFIG.termMax - CONFIG.termMin;
     var air = 0;
     for (var i = 0; i < N; i++) {
@@ -817,12 +833,15 @@ footer a.back{font-size:0.85rem;}
       var x = fx[i], y = fy[i], vx = fvx[i], vy = fvy[i], ph = fphase[i];
       var term = CONFIG.termMin + tRange * ((fsize[i] - CONFIG.sizeMin) / sRange);
       var d = fdrag[i];
-      var ax = (gx * term - vx) * d;
-      var ay = (gy * term - vy) * d;
+      var ux = 0, uy = 0;
       if (sw > 0.001) {
-        ax += sw * (-y * k * swDir + Math.sin(time * 3 + ph) * 0.5);
-        ay += sw * (x * k * swDir - 0.5 + Math.cos(time * 2.3 + ph * 1.3) * 0.4);
+        ux = sw * (psi(x, y + E) - psi(x, y - E)) / (2 * E);
+        uy = -sw * (psi(x + E, y) - psi(x - E, y)) / (2 * E);
       }
+      var ax = (gx * term + ux - vx) * d;
+      var ay = (gy * term + uy - vy) * d;
+      var rr = Math.sqrt(x * x + y * y);
+      if (rr > 0.8) { var push = (rr - 0.8) * 4 / rr; ax -= x * push; ay -= y * push; }
       vx += ax * dt; vy += ay * dt;
       var wob = Math.sin(time * 1.7 + ph) * famp[i] * calmW;
       x += (vx + wob) * dt;
@@ -832,7 +851,9 @@ footer a.back{font-size:0.85rem;}
         var r = Math.sqrt(r2), nx = x / r, ny = y / r;
         x = nx * GR; y = ny * GR;
         var vn = vx * nx + vy * ny;
-        if (vn > 0) { vx -= 1.3 * vn * nx; vy -= 1.3 * vn * ny; }
+        if (vn > 0) { vx -= 1.2 * vn * nx; vy -= 1.2 * vn * ny; }
+        var vt = -vx * ny + vy * nx;
+        vx += 0.5 * vt * ny; vy -= 0.5 * vt * nx;
       }
       var sy = surfaceY(x);
       if (y >= sy) {
@@ -855,14 +876,14 @@ footer a.back{font-size:0.85rem;}
     strength = clamp(strength || 1, 0.5, 1.6);
     if (typeof ox !== 'number') { ox = rnd(-0.4, 0.4); oy = 0.35; }
     swirl = Math.min(1.6, swirl + strength);
+    for (var q = 0; q < 4; q++) { fp[q] = rnd(0, TAU); }
     swDir = Math.abs(ox) < 0.08 ? (Math.random() < 0.5 ? -1 : 1) : (ox < 0 ? 1 : -1);
     for (var i = 0; i < N; i++) {
       var dx = fx[i] - ox, dy = fy[i] - oy;
       var dd = Math.sqrt(dx * dx + dy * dy) + 0.05;
-      var push = 0.5 * strength / (0.35 + dd);
-      var a = Math.random() * TAU, sp = rnd(0.3, 1.0) * strength;
-      fvx[i] = Math.cos(a) * sp + dx / dd * push;
-      fvy[i] = Math.sin(a) * sp * 0.6 + dy / dd * push - rnd(0.5, 1.1) * strength;
+      var push = 0.3 * strength / (0.4 + dd);
+      fvx[i] = rnd(-0.7, 0.7) * strength + dx / dd * push;
+      fvy[i] = -rnd(0.3, 1.8) * strength + dy / dd * push * 0.5;
       if (fstate[i]) { fy[i] -= 0.01; }
       fstate[i] = 0;
     }
