@@ -15,8 +15,8 @@
 <meta name="theme-color" content="#0a1430">
 <style>
 :root{
-  --accent:#276EB7;
-  --accent-hi:#4a8fd6;
+  --accent:#5B4BC4;
+  --accent-hi:#8f82ec;
   --ink:#e6eef9;
   --muted:#a9bbd6;
   --panel:rgba(14,28,60,0.82);
@@ -104,7 +104,7 @@ a.back:hover,a.back:focus-visible{border-color:var(--accent-hi);}
   cursor:pointer;
   padding:0;
 }
-.icon-btn:hover,.icon-btn:focus-visible{border-color:var(--accent-hi);background:rgba(39,110,183,0.18);}
+.icon-btn:hover,.icon-btn:focus-visible{border-color:var(--accent-hi);background:rgba(91,75,196,0.22);}
 .icon-btn svg{width:22px;height:22px;}
 button{font:inherit;}
 :focus-visible{outline:2px solid var(--accent-hi);outline-offset:2px;}
@@ -187,7 +187,7 @@ main{
   font-size:0.95rem;
 }
 .seg button[aria-pressed="true"]{background:var(--accent);color:#fff;}
-.seg button:hover{background:rgba(39,110,183,0.3);}
+.seg button:hover{background:rgba(91,75,196,0.35);}
 .seg button[aria-pressed="true"]:hover{background:var(--accent);}
 #shakeBtn{
   min-height:48px;
@@ -200,9 +200,9 @@ main{
   font-size:1rem;
   letter-spacing:0.02em;
   cursor:pointer;
-  box-shadow:0 4px 18px rgba(39,110,183,0.45);
+  box-shadow:0 4px 18px rgba(91,75,196,0.5);
 }
-#shakeBtn:hover{background:#2f7cc8;}
+#shakeBtn:hover{background:#6a5ad6;}
 #shakeBtn:active{transform:translateY(1px);}
 footer{
   text-align:center;
@@ -316,9 +316,9 @@ footer a.back{font-size:0.85rem;}
     <div class="row stack">
       <span class="label">Snow Amount</span>
       <div class="seg" id="amountSeg" role="group" aria-label="Snow amount">
-        <button type="button" data-amount="150" aria-pressed="false">Light</button>
-        <button type="button" data-amount="280" aria-pressed="true">Normal</button>
-        <button type="button" data-amount="400" aria-pressed="false">Heavy</button>
+        <button type="button" data-amount="250" aria-pressed="false">Light</button>
+        <button type="button" data-amount="450" aria-pressed="true">Normal</button>
+        <button type="button" data-amount="700" aria-pressed="false">Heavy</button>
       </div>
     </div>
   </div>
@@ -344,7 +344,10 @@ footer a.back{font-size:0.85rem;}
     glassR: 0.955,
     sizeMin: 0.011,
     sizeMax: 0.027,
-    rise: 0.004,
+    rise: 0.0032,
+    jitterRest: 0.22,       // per flake flutter while calm
+    jitterSwirl: 1.3,       // extra flutter while the water is stirred
+    jitterPull: 1.3,
     heightCap: 0.06,
     dtMax: 1 / 30,
     settleSwirl: 0.35
@@ -382,8 +385,8 @@ footer a.back{font-size:0.85rem;}
   if (scene !== 'cabin' && scene !== 'church' && scene !== 'snowman') { scene = 'cabin'; }
   var soundOn = load(KEYS.sound, false) === true;
   var messageOn = load(KEYS.message, true) !== false;
-  var amount = Number(load(KEYS.amount, reduced ? 150 : 280));
-  if (amount !== 150 && amount !== 280 && amount !== 400) { amount = reduced ? 150 : 280; }
+  var amount = Number(load(KEYS.amount, reduced ? 250 : 450));
+  if (amount !== 250 && amount !== 450 && amount !== 700) { amount = reduced ? 250 : 450; }
 
   /* ---------- helpers ---------- */
   function rrect(c, x, y, w, h, r) {
@@ -756,7 +759,7 @@ footer a.back{font-size:0.85rem;}
 
   /* ---------- flake pool ---------- */
   var N = 0;
-  var fx, fy, fvx, fvy, fsize, fdrag, fphase, famp, fstate;
+  var fx, fy, fvx, fvy, fsize, fdrag, fphase, famp, fstate, fjx, fjy, fterm;
   var heights = new Float32Array(CONFIG.bins);
   var airborne = 0;
 
@@ -770,7 +773,7 @@ footer a.back{font-size:0.85rem;}
     heights[i] = Math.min(CONFIG.heightCap, heights[i] + v);
   }
   function addSnow(x) {
-    var i = binOf(x), r = CONFIG.rise;
+    var i = binOf(x), r = CONFIG.rise * Math.sqrt(450 / N);
     bump(i, r * 0.5); bump(i - 1, r * 0.25); bump(i + 1, r * 0.25);
   }
   function restFlake(i) {
@@ -785,13 +788,15 @@ footer a.back{font-size:0.85rem;}
     fvx = new Float32Array(N); fvy = new Float32Array(N);
     fsize = new Float32Array(N); fdrag = new Float32Array(N);
     fphase = new Float32Array(N); famp = new Float32Array(N);
+    fjx = new Float32Array(N); fjy = new Float32Array(N); fterm = new Float32Array(N);
     fstate = new Uint8Array(N);
     for (var b = 0; b < CONFIG.bins; b++) { heights[b] = 0; }
     for (var i = 0; i < N; i++) {
       fsize[i] = CONFIG.sizeMin + Math.pow(Math.random(), 1.6) * (CONFIG.sizeMax - CONFIG.sizeMin);
       fdrag[i] = rnd(1.1, 2.0);
       fphase[i] = rnd(0, TAU);
-      famp[i] = rnd(0.015, 0.05);
+      famp[i] = rnd(0.015, 0.06);
+      fterm[i] = CONFIG.termMin + (CONFIG.termMax - CONFIG.termMin) * clamp(0.6 * (fsize[i] - CONFIG.sizeMin) / (CONFIG.sizeMax - CONFIG.sizeMin) + 0.4 * Math.random(), 0, 1);
       restFlake(i);
     }
     airborne = 0;
@@ -826,20 +831,27 @@ footer a.back{font-size:0.85rem;}
     var gx = Math.sin(gAng), gy = Math.cos(gAng);
     var GR = CONFIG.glassR, GR2 = GR * GR;
     var sw = swirl * swirlScale, calmW = 1 - Math.min(1, sw), E = 0.01;
-    var sRange = CONFIG.sizeMax - CONFIG.sizeMin, tRange = CONFIG.termMax - CONFIG.termMin;
+    var sq = Math.sqrt(dt);
     var air = 0;
     for (var i = 0; i < N; i++) {
       if (fstate[i]) { continue; }
       var x = fx[i], y = fy[i], vx = fvx[i], vy = fvy[i], ph = fphase[i];
-      var term = CONFIG.termMin + tRange * ((fsize[i] - CONFIG.sizeMin) / sRange);
+      var term = fterm[i];
       var d = fdrag[i];
       var ux = 0, uy = 0;
       if (sw > 0.001) {
         ux = sw * (psi(x, y + E) - psi(x, y - E)) / (2 * E);
         uy = -sw * (psi(x + E, y) - psi(x - E, y)) / (2 * E);
       }
-      var ax = (gx * term + ux - vx) * d;
-      var ay = (gy * term + uy - vy) * d;
+      /* each flake flutters on its own random walk (Ornstein-Uhlenbeck),
+         strongest while the water is stirred */
+      var sig = (CONFIG.jitterRest + CONFIG.jitterSwirl * Math.min(1, sw)) * sq;
+      var jx = fjx[i], jy = fjy[i];
+      jx += -jx * CONFIG.jitterPull * dt + sig * (Math.random() + Math.random() + Math.random() - 1.5) * 1.4;
+      jy += -jy * CONFIG.jitterPull * dt + sig * (Math.random() + Math.random() + Math.random() - 1.5) * 1.4;
+      fjx[i] = jx; fjy[i] = jy;
+      var ax = (gx * term + ux + jx - vx) * d;
+      var ay = (gy * term + uy + jy * 0.7 - vy) * d;
       var rr = Math.sqrt(x * x + y * y);
       if (rr > 0.8) { var push = (rr - 0.8) * 4 / rr; ax -= x * push; ay -= y * push; }
       vx += ax * dt; vy += ay * dt;
@@ -884,6 +896,7 @@ footer a.back{font-size:0.85rem;}
       var push = 0.3 * strength / (0.4 + dd);
       fvx[i] = rnd(-0.7, 0.7) * strength + dx / dd * push;
       fvy[i] = -rnd(0.3, 1.8) * strength + dy / dd * push * 0.5;
+      fjx[i] = rnd(-0.5, 0.5) * strength; fjy[i] = rnd(-0.4, 0.4) * strength;
       if (fstate[i]) { fy[i] -= 0.01; }
       fstate[i] = 0;
     }
